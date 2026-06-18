@@ -1,0 +1,4 @@
+method: GET
+url: /workflow/WorkflowInfos
+# params:
+#   $filter: AssociatedObject.Moid eq '6a32b5d98945845b01143701'

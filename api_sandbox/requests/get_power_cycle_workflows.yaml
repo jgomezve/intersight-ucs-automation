@@ -1,0 +1,7 @@
+method: GET
+url: /workflow/WorkflowInfos
+params:
+  $top: 5
+  $orderby: CreateTime desc
+  $select: Name,Status,AssociatedObject,CreateTime,EndTime,Progress
+  $filter: "AssociatedObject.Moid eq '694079a476752d350132ed67' and Name eq 'Power Cycle'"

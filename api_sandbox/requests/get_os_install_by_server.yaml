@@ -1,0 +1,13 @@
+method: GET
+url: /os/Installs
+params:
+  $top: 5
+  $orderby: CreateTime desc
+  $select: Name,OperState,CreateTime,Server,WorkflowInfo
+  $expand: Server($select=Name,Serial,Model),WorkflowInfo($select=Status,StartTime,EndTime,Progress)
+  # OperState on os.Install is always "CompletedOk" once submitted — it does NOT reflect workflow state.
+  # The running indicator is WorkflowInfo.Status = "RUNNING" in the response.
+  # Intersight does not support filtering on navigation property WorkflowInfo/Status.
+  # Filter by server name only; check WorkflowInfo.Status in the response.
+  $filter: "contains(Name,'My-Server') and Moid eq '6a32b5d98945845b01143701'"
+

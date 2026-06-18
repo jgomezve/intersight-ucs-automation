@@ -1,0 +1,5 @@
+  method: GET
+  url: /workflow/TaskInfos
+  params:
+    $filter: "WorkflowInfo.Moid eq '6a2c71f7696f6e320157a671'"
+    $select: Name,Status,StartTime,EndTime,Input,Output

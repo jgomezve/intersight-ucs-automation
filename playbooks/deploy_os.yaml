@@ -1,0 +1,300 @@
+---
+- name: Deploy RHEL 10 via Cisco Intersight OS Install API
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tags: os_install
+
+  vars_files:
+    - vars/os_install_vars.yml
+
+  tasks:
+    # =========================================================
+    # PHASE 1: Resolve Names to Moids
+    # =========================================================
+
+    - name: Resolve Organization Moid
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/organization/Organizations"
+        query_params:
+          $filter: "Name eq '{{ org_name }}'"
+        return_list: true
+      register: org_result
+
+    - name: Resolve Server Moid
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/compute/Blades"
+        query_params:
+          $filter: "Name eq '{{ server_name }}'"
+        return_list: true
+      register: server_result
+
+    - name: Resolve OS Image Moid
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/softwarerepository/OperatingSystemFiles"
+        query_params:
+          $filter: "Name eq '{{ os_image_name }}'"
+        return_list: true
+      register: os_image_result
+
+    - name: Resolve SCU Moid
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/firmware/ServerConfigurationUtilityDistributables"
+        query_params:
+          $filter: "Name eq '{{ scu_name }}'"
+        return_list: true
+      register: scu_result
+
+    - name: Resolve Config File Moid
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/os/ConfigurationFiles"
+        query_params:
+          $filter: "Name eq '{{ config_file_name }}'"
+        return_list: true
+      register: config_file_result
+
+    # =========================================================
+    # PHASE 2: Extract and Validate Moids
+    # =========================================================
+
+    - name: Set Moid facts
+      ansible.builtin.set_fact:
+        org_moid: "{{ org_result.api_response[0].Moid | default('') }}"
+        server_moid: "{{ server_result.api_response[0].Moid | default('') }}"
+        os_image_moid: "{{ os_image_result.api_response[0].Moid | default('') }}"
+        scu_moid: "{{ scu_result.api_response[0].Moid | default('') }}"
+        config_file_moid: "{{ config_file_result.api_response[0].Moid | default('') }}"
+
+    - name: Display resolved Moids
+      ansible.builtin.debug:
+        msg:
+          - "Organization '{{ org_name }}': {{ org_moid }}"
+          - "Server '{{ server_name }}': {{ server_moid }}"
+          - "OS Image '{{ os_image_name }}': {{ os_image_moid }}"
+          - "SCU '{{ scu_name }}': {{ scu_moid }}"
+          - "Config File '{{ config_file_name }}': {{ config_file_moid }}"
+
+    - name: Validate all Moids resolved successfully
+      ansible.builtin.assert:
+        that:
+          - org_moid | length > 0
+          - server_moid | length > 0
+          - os_image_moid | length > 0
+          - scu_moid | length > 0
+          - config_file_moid | length > 0
+        fail_msg: >
+          One or more resources could not be resolved.
+          Organization: '{{ org_moid }}',
+          Server: '{{ server_moid }}',
+          OS Image: '{{ os_image_moid }}',
+          SCU: '{{ scu_moid }}',
+          Config File: '{{ config_file_moid }}'
+        success_msg: "All Moids resolved successfully."
+
+    # =========================================================
+    # PHASE 3: Execute OS Install
+    # =========================================================
+
+    - name: Trigger RHEL 10 OS Install via Intersight API
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/os/Installs"
+        state: present
+        api_body: "{{ lookup('template', 'templates/os_install_api_body.yml.j2') | from_yaml }}"
+      register: os_install_result
+
+    - name: Store OS Install Moid
+      ansible.builtin.set_fact:
+        os_install_moid: "{{ os_install_result.api_response.Moid }}"
+
+    - name: Display OS Install triggered
+      ansible.builtin.debug:
+        msg:
+          - "============================================"
+          - "  RHEL 10 OS INSTALL TRIGGERED SUCCESSFULLY"
+          - "============================================"
+          - "OS Install Moid: {{ os_install_moid }}"
+          - "Server: {{ server_name }}"
+          - "IP Address: {{ ip_address }}"
+          - "Hostname: {{ hostname }}"
+          - "============================================"
+
+    # =========================================================
+    # PHASE 4: Poll for Installation Completion
+    # =========================================================
+
+    - name: Poll Intersight OS Install for completion
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/os/Installs"
+        query_params:
+          $top: 5
+          $orderby: "CreateTime desc"
+          $select: "Name,OperState,CreateTime,Server,WorkflowInfo"
+          $expand: "Server($select=Name,Serial,Model),WorkflowInfo($select=Status,StartTime,EndTime,Progress)"
+          $filter: "contains(Name,'{{ server_name }}') and Moid eq '{{ os_install_moid }}'"
+        return_list: true
+      register: workflow_poll_result
+      until: >
+        workflow_poll_result.api_response | length == 1 and
+        workflow_poll_result.api_response[0].OperState == 'CompletedOk' and
+        workflow_poll_result.api_response[0].WorkflowInfo.Status in ['COMPLETED', 'FAILED', 'TIMED_OUT', 'ABORTED']
+      retries: 20
+      delay: 120
+
+    - name: Evaluate installation result
+      ansible.builtin.assert:
+        that:
+          - workflow_poll_result.api_response | length == 1
+          - workflow_poll_result.api_response[0].OperState == 'CompletedOk'
+          - workflow_poll_result.api_response[0].WorkflowInfo.Status == 'COMPLETED'
+        fail_msg: "OS installation failed. OperState: {{ workflow_poll_result.api_response[0].OperState | default('unknown') }}, WorkflowInfo.Status: {{ workflow_poll_result.api_response[0].WorkflowInfo.Status | default('unknown') }}"
+        success_msg: "OS installation completed successfully."
+
+    - name: Display final installation status
+      ansible.builtin.debug:
+        msg:
+          - "============================================"
+          - "  RHEL 10 OS INSTALL COMPLETED"
+          - "============================================"
+          - "Status: {{ workflow_poll_result.api_response[0].WorkflowInfo.Status }}"
+          - "Server: {{ server_name }}"
+          - "IP Address: {{ ip_address }}"
+          - "Hostname: {{ hostname }}"
+          - "============================================"
+
+    # =========================================================
+    # PHASE 5: Wait for post-install Power Cycle to complete
+    # =========================================================
+    # Intersight triggers a separate 'Power Cycle' workflow on the server's
+    # compute.Blade after the OS install workflow finishes, so the server
+    # boots into the freshly installed OS. The Power Cycle is not part of
+    # the os.Install resource — it is its own workflow.WorkflowInfo whose
+    # AssociatedObject.Moid is the server's Blade MOID. We must wait for
+    # it to reach COMPLETED before attempting SSH against the new host.
+
+    - name: Capture OS Install CreateTime as Power Cycle lower bound
+      ansible.builtin.set_fact:
+        os_install_create_time: "{{ workflow_poll_result.api_response[0].CreateTime }}"
+
+    - name: Poll for post-install Power Cycle workflow on the server
+      cisco.intersight.intersight_rest_api:
+        api_private_key: "{{ api_private_key }}"
+        api_key_id: "{{ api_key_id }}"
+        resource_path: "/workflow/WorkflowInfos"
+        query_params:
+          $top: 1
+          $orderby: "CreateTime desc"
+          $select: "Name,Status,Progress,CreateTime,EndTime,AssociatedObject"
+          $filter: "AssociatedObject.Moid eq '{{ server_moid }}' and Name eq 'Power Cycle' and CreateTime ge {{ os_install_create_time }}"
+        return_list: true
+      register: power_cycle_poll_result
+      until: >
+        power_cycle_poll_result.api_response | length == 1 and
+        power_cycle_poll_result.api_response[0].Status in ['COMPLETED', 'FAILED', 'TIMED_OUT', 'ABORTED']
+      retries: 10
+      delay: 30
+
+    - name: Evaluate Power Cycle result
+      ansible.builtin.assert:
+        that:
+          - power_cycle_poll_result.api_response | length == 1
+          - power_cycle_poll_result.api_response[0].Status == 'COMPLETED'
+        fail_msg: "Post-install Power Cycle did not complete successfully. Status: {{ power_cycle_poll_result.api_response[0].Status | default('not found') }}"
+        success_msg: "Post-install Power Cycle completed successfully — server has rebooted into the installed OS."
+
+    - name: Display Power Cycle status
+      ansible.builtin.debug:
+        msg:
+          - "============================================"
+          - "  POST-INSTALL POWER CYCLE COMPLETED"
+          - "============================================"
+          - "Workflow Moid: {{ power_cycle_poll_result.api_response[0].Moid | default('n/a') }}"
+          - "CreateTime: {{ power_cycle_poll_result.api_response[0].CreateTime }}"
+          - "EndTime: {{ power_cycle_poll_result.api_response[0].EndTime }}"
+          - "============================================"
+
+    # =========================================================
+    # PHASE 6: Register new host for post-install configuration
+    # =========================================================
+
+    - name: Add freshly installed server to in-memory inventory
+      ansible.builtin.add_host:
+        name: "{{ hostname }}"
+        ansible_host: "{{ ip_address }}"
+        ansible_user: "{{ post_install_user }}"
+        ansible_password: "{{ post_install_password }}"
+        ansible_become_password: "{{ post_install_password }}"
+        ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+        groups: newly_installed
+      tags: os_config
+
+    - name: Wait for SSH port to open on the new host
+      ansible.builtin.wait_for:
+        host: "{{ ip_address }}"
+        port: 22
+        delay: 30
+        timeout: 120
+        state: started
+      register: ssh_port_wait
+      until: ssh_port_wait is succeeded
+      retries: 20
+      delay: 15
+      tags: os_config
+
+- name: Configure newly deployed RHEL server
+  hosts: newly_installed
+  gather_facts: true
+  become: true
+  tags: os_config
+
+  vars_files:
+    - vars/os_install_vars.yml
+
+  tasks:
+    - name: Ensure system is reachable over SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Register host with Red Hat via rhc
+      ansible.builtin.command:
+        cmd: >-
+          rhc connect
+          --activation-key {{ rhc_activation_key }}
+          --organization {{ rhc_organization }}
+      register: rhc_connect_result
+      changed_when: "'Connected' in rhc_connect_result.stdout or rhc_connect_result.rc == 0"
+      timeout: 480
+      retries: 3
+      delay: 10
+      until: rhc_connect_result is succeeded
+
+    - name: Install Apache (httpd)
+      ansible.builtin.dnf:
+        name: httpd
+        state: present
+
+    - name: Enable and start httpd
+      ansible.builtin.service:
+        name: httpd
+        state: started
+        enabled: yes
+
+    - name: Open HTTP service in firewalld
+      ansible.posix.firewalld:
+        service: http
+        permanent: yes
+        immediate: yes
+        state: enabled

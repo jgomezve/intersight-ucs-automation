@@ -1,0 +1,38 @@
+---
+# Intersight API credentials
+api_key_id: "{{ lookup('env', 'INTERSIGHT_API_KEY_ID') }}"
+api_private_key: "{{ lookup('env', 'INTERSIGHT_API_PRIVATE_KEY') }}"
+
+# Intersight resource names (resolved to Moids at runtime)
+org_name: "My-Org"
+server_name: My-Server"
+os_image_name: "RHEL 10.0"
+scu_name: "SCU-7.1.5.250100"
+config_file_name: "RHEL10.ks"
+
+# OS install network configuration
+hostname: "server-test-01"
+ip_address: "10.1.1.1"
+netmask: "255.255.255.0"
+gateway: "10.1.1.254"
+nameserver:
+  - "8.8.8.8"
+network_device: "eno5"
+ip_config_type: "static"
+ip_version: "IPv4"
+
+# OS install credentials
+root_password: "Cisco123!"
+
+# Install target (virtual drive)
+install_target_name: "MStorBootVd"
+install_target_storage_controller_slot_id: "MSTOR-RAID"
+install_target_id: "0"
+
+# Post-install SSH credentials for the freshly deployed host
+post_install_user: "cisco"
+post_install_password: "cisco"
+
+# Red Hat Subscription / rhc registration
+rhc_activation_key: "{{ lookup('env', 'RHC_ACTIVATION_KEY') }}"
+rhc_organization: "{{ lookup('env', 'RHC_ORGANIZATION') }}"

@@ -1,0 +1,92 @@
+{#
+  Intersight /os/Installs api_body template.
+
+  Each entry in `placeholders` becomes one os.PlaceHolder element under
+  AdditionalParameters. Keep IPv6 entries with `value: null` so they render
+  with IsValueSet: false (matches the original literal payload).
+#}
+{% set placeholders = [
+  {'name': '.IpVersion',          'value': ip_version},
+  {'name': '.IpConfigType',       'value': ip_config_type},
+  {'name': '.NetworkDevice',      'value': network_device},
+  {'name': '.IpV4ConfigIpAddress','value': ip_address},
+  {'name': '.IpV4ConfigNetmask',  'value': netmask},
+  {'name': '.IpV4ConfigGateway',  'value': gateway},
+  {'name': '.IpV6ConfigIpAddress','value': none},
+  {'name': '.NameServer',         'value': nameserver | join(',')},
+  {'name': '.IpV6ConfigPrefix',   'value': none},
+  {'name': '.IpV6ConfigGateway',  'value': none},
+  {'name': '.Hostname',           'value': hostname},
+  {'name': '.RootPassword',       'value': root_password},
+  {'name': '.LocalUser',          'value': post_install_user},
+  {'name': '.LocalPassword',      'value': post_install_password},
+] %}
+Name: "RHEL10_Install_{{ server_name }}"
+ObjectType: "os.Install"
+ClassId: "os.Install"
+InstallMethod: "vMedia"
+OverrideSecureBoot: true
+Organization:
+  ObjectType: "organization.Organization"
+  Moid: "{{ org_moid }}"
+Server:
+  ObjectType: "compute.Blade"
+  Moid: "{{ server_moid }}"
+Image:
+  ObjectType: "softwarerepository.OperatingSystemFile"
+  Moid: "{{ os_image_moid }}"
+OsduImage:
+  ObjectType: "firmware.ServerConfigurationUtilityDistributable"
+  Moid: "{{ scu_moid }}"
+ConfigurationFile:
+  ObjectType: "os.ConfigurationFile"
+  Moid: "{{ config_file_moid }}"
+Answers:
+  Source: "Template"
+InstallTarget:
+  ObjectType: "os.VirtualDrive"
+  Name: "{{ install_target_name }}"
+  StorageControllerSlotId: "{{ install_target_storage_controller_slot_id }}"
+  Id: "{{ install_target_id }}"
+AdditionalParameters:
+{% for p in placeholders %}
+  - ClassId: "os.PlaceHolder"
+    ObjectType: "os.PlaceHolder"
+    IsValueSet: {{ 'true' if p.value is not none else 'false' }}
+    Type:
+      ClassId: "workflow.PrimitiveDataType"
+      ObjectType: "workflow.PrimitiveDataType"
+      Name: "{{ p.name }}"
+      Label: "{{ p.name }}"
+      Description: ""
+      Required: false
+      Default:
+        ClassId: "workflow.DefaultValue"
+        ObjectType: "workflow.DefaultValue"
+        IsValueSet: false
+        Override: false
+        Value: null
+      DisplayMeta:
+        ClassId: "workflow.DisplayMeta"
+        ObjectType: "workflow.DisplayMeta"
+        InventorySelector: true
+        WidgetType: "None"
+      InputParameters: null
+      Properties:
+        ClassId: "workflow.PrimitiveDataProperty"
+        ObjectType: "workflow.PrimitiveDataProperty"
+        Type: "string"
+        Secure: false
+        DataSourceSelector: []
+        InventorySelector: []
+        Constraints:
+          ClassId: "workflow.Constraints"
+          ObjectType: "workflow.Constraints"
+          EnumList: []
+          Max: 0
+          Min: 0
+          Regex: ""
+{% if p.value is not none %}
+    Value: "{{ p.value }}"
+{% endif %}
+{% endfor %}

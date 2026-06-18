@@ -1,0 +1,6 @@
+method: GET
+url: /network/Elements
+params:
+  $top: 25
+  $select: Name,Model,Serial,ManagementIp,OperState,SwitchId,Version
+  $orderby: Name

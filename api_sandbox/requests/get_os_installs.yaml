@@ -1,0 +1,6 @@
+method: GET
+url: /os/Installs
+params:
+  $top: 10
+  $orderby: CreateTime desc
+  $expand: Server,OsduImage,OperatingSystemParameters

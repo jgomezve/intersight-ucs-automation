@@ -1,0 +1,6 @@
+method: GET
+url: /compute/Mappings
+params:
+  $top: 10
+  $filter: "Server.Moid eq '694079a476752d350132ed67'"
+  $select: Name,VolumeMountInfo,DeviceType,HostName,IsoPath,Status

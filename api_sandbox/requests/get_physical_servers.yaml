@@ -1,0 +1,6 @@
+method: GET
+url: /compute/PhysicalSummaries
+params:
+  $top: 25
+  $select: Name,Model,Serial,ManagementIp,OperPowerState,NumCpus,TotalMemory,SourceObjectType
+  $orderby: Name
